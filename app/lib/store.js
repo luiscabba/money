@@ -13,14 +13,6 @@ export async function budgets() {
   return (await select('budgets', 'select=*&order=sort')).map((b) => ({ name: b.name, budget: Number(b.monthly) || 0, includes: b.includes.length ? b.includes : [b.name] }));
 }
 
-export async function allowance(bs) {
-  const b = bs || (await budgets());
-  const total = b.reduce((a, x) => a + x.budget, 0);
-  const { plan } = await planGoals(null, b);
-  const [y, m] = manilaDay().split('-').map(Number);
-  return Math.round((total - plan.setAside) / new Date(y, m, 0).getDate());
-}
-
 export function txOut(r, nick) {
   const raw = r.merchant;
   return {
@@ -202,10 +194,9 @@ export async function pendingMatches() {
 }
 
 export async function goalPending(pre) {
-  const [sw, matches] = pre ? [pre.sweep, Array.isArray(pre.matches) ? pre.matches : []] : await Promise.all([setting('goal_sweep_pending'), pendingMatches()]);
+  const matches = pre ? (Array.isArray(pre.matches) ? pre.matches : []) : await pendingMatches();
   const rows = matches.length ? await select('transactions', 'select=n,amount,merchant,source,ts,goal_id&n=in.(' + matches.map((m) => Number(m.row)).join(',') + ')') : [];
   return {
-    sweep: sw && sw.amount ? sw : null,
     matches: matches.map((mt) => {
       const t = rows.find((r) => Number(r.n) === Number(mt.row));
       return t && !t.goal_id ? { row: Number(t.n), goal: mt.goal, amount: Number(t.amount), merchant: t.merchant, source: t.source, ts: t.ts } : null;
@@ -216,20 +207,17 @@ export async function goalPending(pre) {
 // Everything the screens need, fetched in parallel (about two round trips instead of six in a row).
 export async function loadData(months = 13) {
   const nick = names();
-  const SETTINGS = ['goal_floor', 'goal_sweep_pending', 'goal_matches', 'bills_hidden', 'calendar_events', 'calendar_dismissed', 'pay_periods'];
+  const SETTINGS = ['goal_floor', 'goal_matches', 'bills_hidden', 'calendar_events', 'calendar_dismissed', 'pay_periods'];
   const [bs, tx, nw, hold, ih, ow, pl, gp, nt, gs, mv, st, inb] = await Promise.all([
     budgets(), transactions(months, nick), netWorth(), holdings(), investHistory(), owed(), plans(), gaps(), notes(),
     goals(), goalMoves(), select('settings', 'select=key,value&key=in.(' + SETTINGS.join(',') + ')'), intake()
   ]);
   const set = Object.fromEntries(st.map((r) => [r.key, r.value]));
   const g = planFrom(gs, mv, set.goal_floor === undefined ? null : set.goal_floor, bs, nw);
-  const pending = await goalPending({ sweep: set.goal_sweep_pending, matches: set.goal_matches });
+  const pending = await goalPending({ matches: set.goal_matches });
   const hiddenBills = set.bills_hidden;
-  const total = bs.reduce((a, b) => a + b.budget, 0);
-  const [yy, mm] = manilaDay().split('-').map(Number);
   return {
     updatedAt: manila(new Date()).replace(' ', 'T') + '+08:00',
-    allowance: Math.round((total - g.plan.setAside) / new Date(yy, mm, 0).getDate()),
     goals: g.list, goalMoves: g.moves, goalPlan: g.plan, goalPending: pending, billsHidden: Array.isArray(hiddenBills) ? hiddenBills : [],
     calendarEvents: Array.isArray(set.calendar_events) ? set.calendar_events : [], calendarDismissed: Array.isArray(set.calendar_dismissed) ? set.calendar_dismissed : [],
     payPeriods: set.pay_periods && typeof set.pay_periods === 'object' ? set.pay_periods : {},

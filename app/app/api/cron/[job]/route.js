@@ -5,11 +5,9 @@ import { transactions, gaps, holdings, netWorth, loadData } from '../../../../li
 import { upcomingEvents, eventBudget } from '../../../../lib/calendar';
 import { spentOn } from '../../../../lib/ingest';
 import { dayLimit } from '../../../../lib/period';
-import { netExpenses } from '../../../../lib/money';
 import { safeToSpend, todayLimit } from '../../../../lib/safe';
 import { push } from '../../../../lib/push';
 import { investSnapshot } from '../../../../lib/ibkr';
-import { sweepWeek } from '../../../../lib/goalJobs';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -34,11 +32,6 @@ async function dailyClose() {
     : spent <= limit ? (streak > 1 ? streak + ' days in a row under.' : peso(limit - spent) + ' under today.') : peso(spent - limit) + ' over today.';
   // A failed push must not stop tonight's net worth and portfolio snapshots.
   try { await push('Daily close: ' + peso(spent), body, '/'); } catch (e) { console.error('daily close push', e); }
-  // Until pay periods begin, Sunday's close is also the week's: offer what's left of the week to the goals.
-  let sweep = null;
-  if (new Date(manilaDay() + 'T12:00:00Z').getUTCDay() === 0) {
-    try { sweep = await sweepWeek(); if (sweep.push) await push(...sweep.push); } catch (e) { sweep = { error: String(e) }; }
-  }
   // Portfolio value for today, IBKR's line at live prices, and tonight's net worth snapshot.
   const h = await holdings();
   const nw0 = await netWorth();
@@ -54,29 +47,7 @@ async function dailyClose() {
     const total = nw.accounts.reduce((s, a) => s + a.php, 0) + (nw.wallets || []).reduce((s, w) => s + w.php, 0);
     await insert('networth_history', [{ date: manilaDay(), accounts, total_php: round2(total), usd_php: nw.usdphp }], { upsert: true, onConflict: 'date' });
   }
-  return { spent, streak, sweep };
-}
-
-async function weeklyRecap() {
-  // Once pay periods run, the payday push sums up the last one instead.
-  const [ny, nm, nd] = manilaDay().split('-').map(Number);
-  if (safeToSpend(await loadData(2), { y: ny, m: nm, d: nd }).period) return { skipped: 'pay periods' };
-  const rows = await transactions(2);
-  const dow = (new Date(manilaDay() + 'T12:00:00Z').getUTCDay() + 6) % 7; // 0 = Monday
-  const span = (from, to) => {
-    const keys = [];
-    for (let k = from; k >= to; k--) keys.push(dayBack(k));
-    // Same sums as the app: refunds cancel their purchase, goal purchases left out.
-    return netExpenses({ transactions: rows }).filter((r) => keys.indexOf(r.date.slice(0, 10)) >= 0).reduce((a, r) => a + r.amount, 0);
-  };
-  const cur = span(dow + 7, dow + 1), prev = span(dow + 14, dow + 8);
-  let body = 'Tap for your recap.';
-  if (prev > 0) {
-    const p = Math.round((cur - prev) / prev * 100);
-    body = (p > 0 ? '▲ ' : p < 0 ? '▼ ' : '') + Math.abs(p) + '% vs the week before. Tap for your recap.';
-  }
-  await push('Last week: ' + peso(cur), body, '/recap');
-  return { cur, prev };
+  return { spent, streak };
 }
 
 // 8pm: one push, only when something needs Luis.
@@ -98,7 +69,7 @@ async function eveningCheck() {
   const soon = upcomingEvents(data).filter((e) => e.start.slice(0, 10) === tmr);
   for (const e of soon.slice(0, 2)) {
     const b = eventBudget(data, e);
-    await push(e.title + ' tomorrow', (b ? b.name + ' has ' + (b.left >= 0 ? peso(b.left) + ' left' : peso(-b.left) + ' over') + '. ' : '') + 'Tap to plan it.', '/');
+    await push(e.title + ' tomorrow', (b ? b.name + ' has ' + (b.left >= 0 ? peso(b.left) + ' left' : peso(-b.left) + ' over') + '. ' : '') + 'Tap to plan it.', '/calendar');
   }
   return { parts, events: soon.length };
 }
@@ -106,7 +77,8 @@ async function eveningCheck() {
 const JOBS = {
   // A push from the Apps Script itself (e.g. the IBKR sync failed).
   push: (b) => push(String(b.title || 'Moni').slice(0, 80), String(b.body || '').slice(0, 200), b.url || '/'),
-  'daily-close': dailyClose, 'weekly-recap': weeklyRecap, 'evening-check': eveningCheck, 'goal-sweep': async () => { const r = await sweepWeek(); if (r.push) await push(...r.push); return r; }, 'test-push': () => push('Test from Moni', 'Push is working.', '/') };
+  'daily-close': dailyClose, // The Google script still calls this on Mondays; the payday push replaced it.
+  'weekly-recap': async () => ({ skipped: 'replaced by the payday push' }), 'evening-check': eveningCheck, 'test-push': () => push('Test from Moni', 'Push is working.', '/') };
 
 export async function POST(req, { params }) {
   if (!authorizedApp(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });

@@ -1,6 +1,6 @@
 // Week-on-week and month-on-month comparisons. Weeks start Monday.
 import { dayKey, daysIn, netExpenses } from './money';
-import { currentPeriod, periods, dayLimit } from './period';
+import { currentPeriod, periods } from './period';
 
 const DAY = 86400000;
 const keyOf = (dt) => dayKey(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
@@ -90,34 +90,6 @@ export function payTrend(data, now) {
   const cur = total(between(data, a, b)), prev = q ? total(between(data, pa, pb)) : 0;
   const bars = periods(data).filter((x) => x.start <= p.start).slice(-6).map((x) => ({ label: label(at(x.start)), value: x.spent, current: x.start === p.start }));
   return { period: p, cur, prev, pct: pct(cur, prev), bars, movers: q ? movers(data, a, b, pa, pb, 5) : [], prevName: 'last period', note: 'Day ' + p.day + (q ? ' compared with day ' + Math.min(p.day, q.days) + ' of last period' : '') };
-}
-
-// Last full week (Mon to Sun) against the week before it.
-export function weekRecap(data, now) {
-  const today = new Date(now.y, now.m - 1, now.d);
-  const a = new Date(mondayOf(today).getTime() - 7 * DAY), b = new Date(a.getTime() + 6 * DAY);
-  const pa = new Date(a.getTime() - 7 * DAY), pb = new Date(a.getTime() - DAY);
-  const tx = between(data, a, b);
-  const cur = total(tx), prev = total(between(data, pa, pb));
-  const days = byDay(data);
-  const week = [];
-  let under = 0, zero = [];
-  for (let k = 0; k < 7; k++) {
-    const d = new Date(a.getTime() + k * DAY);
-    const s = days[keyOf(d)] || 0;
-    const allow = dayLimit(data, keyOf(d));
-    if (s <= allow) under++;
-    if (s === 0) zero.push(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][k]);
-    week.push({ l: 'MTWTFSS'[k], spent: s, allow });
-  }
-  const up = movers(data, a, b, pa, pb, 10).filter((m) => m.change > 0)[0] || null;
-  let top = [];
-  if (up) {
-    const by = {};
-    tx.filter((t) => t.category === up.name).forEach((t) => { by[t.merchant] = (by[t.merchant] || 0) + t.amount; });
-    top = Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 3);
-  }
-  return { range: label(a) + ' to ' + label(b), cur, prev, pct: pct(cur, prev), ratio: prev ? cur / prev : null, week, under, zero, up, top, month: monthTrend(data, now) };
 }
 
 // Running totals day by day: this period so far against all of the previous one.

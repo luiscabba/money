@@ -27,7 +27,6 @@ function setup() {
   ScriptApp.newTrigger('syncIBKR').timeBased().atHour(7).everyDays(1).inTimezone(TZ).create();
   ScriptApp.newTrigger('eveningCheck').timeBased().atHour(20).everyDays(1).inTimezone(TZ).create();
   ScriptApp.newTrigger('dailyClose').timeBased().atHour(22).nearMinute(39).everyDays(1).inTimezone(TZ).create();
-  ScriptApp.newTrigger('weeklyRecap').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).inTimezone(TZ).create();
   ensureSheet_('Balance Inbox', [['Time', 'Account', 'Balance']]);
   ensureSheet_('SMS Inbox', [['Date', 'Type', 'Amount (PHP)', 'Merchant', 'Category', 'Source', 'Ref']]);
   Logger.log('Setup done.');
@@ -60,7 +59,6 @@ function api_(method, path, body) {
 
 const job_ = (name, body) => api_('post', '/api/cron/' + name, body || {});
 function dailyClose() { job_('daily-close'); }
-function weeklyRecap() { job_('weekly-recap'); }
 function eveningCheck() { job_('evening-check'); }
 function testPush() { Logger.log(JSON.stringify(job_('test-push'))); }
 
@@ -279,24 +277,4 @@ function sendPrices_() {
   const holdings = rows.filter((r) => r[0] && r[0] !== 'CASH' && Number(r[4]) > 0).map((r) => ({ symbol: r[0], price: Number(r[4]), prev: Number(r[9]) || Number(r[4]) }));
   const usdphp = Number(ss.getSheetByName('Net Worth').getRange('H2').getValue()) || null;
   api_('post', '/api/ingest/prices', { usdphp: usdphp, holdings: holdings });
-}
-
-/* ---------- one-time copy into the database ---------- */
-
-// Sends every tab to the app, which replaces the database with it. Locked in Vercel once the app runs on the database.
-function copyToDb() {
-  const tabs = {};
-  SpreadsheetApp.getActive().getSheets().forEach((sh) => {
-    if (sh.getLastRow() < 1) return;
-    tabs[sh.getName()] = sh.getDataRange().getValues().map((r) => r.map((v) => (v instanceof Date ? v.toISOString() : v)));
-  });
-  Logger.log(JSON.stringify(api_('post', '/api/admin/import', { tabs: tabs })));
-}
-
-function compareDb() {
-  Logger.log(JSON.stringify(api_('get', '/api/admin/compare')).slice(0, 8000));
-}
-
-function selfTest() {
-  Logger.log(JSON.stringify(api_('post', '/api/admin/selftest')));
 }

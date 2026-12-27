@@ -443,31 +443,6 @@ async function one(o, ctx = {}) {
     await update('goals', eq('id', g.id), { status: 'archived', closed_at: new Date().toISOString() });
     return [restoreOf('goals', g)];
   }
-  if (op === 'goal_sweep') {
-    // The week's leftover into one or more goals: moves [{ id, amount }].
-    const before = await select('settings', eq('key', 'goal_sweep_pending'));
-    const pend = before[0] ? before[0].value : {};
-    const parts = (o.moves || []).filter((x) => Number(x.amount) > 0);
-    const total = parts.reduce((a, x) => a + Number(x.amount), 0);
-    if (!parts.length) throw 'nothing to move';
-    if (!pend.amount || total > pend.amount + 0.5) throw 'more than the leftover';
-    for (const x of parts) await goalOf(x.id); // every goal must exist before anything moves
-    const undo = ctx.undo = [{ op: 'restore', table: 'settings', key: 'goal_sweep_pending', values: { value: pend } }];
-    // Cleared first, so a failure part-way can't leave the same leftover on offer twice.
-    await update('settings', eq('key', 'goal_sweep_pending'), { value: {} });
-    for (const x of parts) {
-      const g = await goalOf(x.id);
-      const [mv] = await insert('goal_moves', [{ goal_id: g.id, amount: Math.round(Number(x.amount) * 100) / 100, kind: 'sweep', note: 'week of ' + (pend.week || '') }]);
-      undo.push({ op: 'goal_unmove', id: Number(mv.id) });
-    }
-    return undo;
-  }
-  if (op === 'goal_sweep_keep') {
-    const before = await select('settings', eq('key', 'goal_sweep_pending'));
-    if (!before[0] || !before[0].value.amount) throw 'nothing to keep';
-    await update('settings', eq('key', 'goal_sweep_pending'), { value: {} });
-    return [{ op: 'restore', table: 'settings', key: 'goal_sweep_pending', values: { value: before[0].value } }];
-  }
   if (op === 'goal_buy') {
     // Pay a purchase from a goal: it leaves the budget, the goal closes, any leftover goes to the next goal.
     const g = await goalOf(o.id);
@@ -550,7 +525,7 @@ async function one(o, ctx = {}) {
   }
   if (op === 'restore') {
     // Undo: puts back values captured before a change. Only the app's own tables and columns.
-    if (o.table === 'settings' && !['goal_floor', 'goal_sweep_pending', 'goal_matches', 'bills_hidden', 'calendar_dismissed', 'wallet_anchors', 'pay_periods'].includes(o.key)) throw 'not allowed';
+    if (o.table === 'settings' && !['goal_floor', 'goal_matches', 'bills_hidden', 'calendar_dismissed', 'wallet_anchors', 'pay_periods'].includes(o.key)) throw 'not allowed';
     const spec = RESTORE[o.table];
     if (!spec || o.key === undefined || o.key === null || !o.values) throw 'not allowed';
     const patch = pick(o.values, spec[1].filter((c) => c in o.values));

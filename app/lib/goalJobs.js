@@ -1,7 +1,6 @@
-// Server side of goals: the Sunday leftover sweep and spotting a purchase that looks like a goal.
-import { setting, setSetting, planGoals, loadData, pendingMatches } from './store';
-import { manilaDay, peso } from './core';
-import { safeToSpend } from './safe';
+// Server side of goals: spotting a purchase that looks like a goal.
+import { setSetting, planGoals, pendingMatches } from './store';
+import { manilaDay } from './core';
 
 // A purchase counts as a goal's when the goal is mostly funded and the price is close to what was planned.
 export async function matchGoal(tx) {
@@ -16,27 +15,3 @@ export async function addMatch(row, goal) {
   list.push({ row, goal, at: manilaDay() });
   await setSetting('goal_matches', list.slice(-10));
 }
-
-// Sunday night: what's left of the week's limit, offered to the goals.
-export async function sweepWeek() {
-  const data = await loadData(2);
-  if (!data.goals || !data.goals.some((g) => g.status === 'active')) return { skipped: 'no goals' };
-  // Unread payments make a week look unspent. Nothing is offered until they're in.
-  if (data.intake && data.intake.failed) return { skipped: 'unread messages' };
-  const [y, m, d] = manilaDay().split('-').map(Number);
-  const s = safeToSpend(data, { y, m, d });
-  // Pay periods send what's unspent to Not assigned instead.
-  if (s.period) return { skipped: 'pay periods' };
-  const left = Math.max(0, Math.round(s.limit - s.before - s.today));
-  const mon = new Date(Date.UTC(y, m - 1, d - 6)).toISOString().slice(0, 10);
-  // Each week is offered once, even if the close runs again.
-  if ((await setting('goal_sweep_last')) === mon) return { skipped: 'already offered', week: mon };
-  await setSetting('goal_sweep_last', mon);
-  if (left < 50) {
-    await setSetting('goal_sweep_pending', {});
-    return { left };
-  }
-  await setSetting('goal_sweep_pending', { week: mon, amount: left, spent: Math.round(s.before + s.today), limit: s.limit });
-  return { left, push: ['Week close: ' + peso(left) + ' unspent', 'Put it toward a goal? Tap to choose.', '/budgets?tab=goals'] };
-}
-

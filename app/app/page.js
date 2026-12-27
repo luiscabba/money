@@ -7,8 +7,6 @@ import Ring from '../components/Ring';
 import useData from '../components/useData';
 import CountUp from '../components/CountUp';
 import TrendPanel from '../components/TrendPanel';
-import MonthCalendar from '../components/MonthCalendar';
-import ComingUp from '../components/ComingUp';
 import GapCard from '../components/GapCard';
 import { enablePush } from '../components/SW';
 import Owed from '../components/Owed';
@@ -156,7 +154,7 @@ export default function Today() {
           <div className="small muted">{p ? (p.late ? 'Pay is due' : p.daysLeft + (p.daysLeft === 1 ? ' day' : ' days') + ' to payday') : s.left >= 0 ? peso(s.left) + ' left this week' : peso(-s.left) + ' over this week'}</div>
         </Ring>
       </div>
-      {s.planned > 0 && <button onClick={() => { const el = document.getElementById('coming-up'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }} style={{ alignSelf: 'center', marginTop: -6, minHeight: 36, border: 0, background: 'transparent', color: '#C38BFF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{peso(s.planned)} planned ›</button>}
+      {s.planned > 0 && <Link href="/calendar" style={{ alignSelf: 'center', marginTop: -6, minHeight: 44, display: 'flex', alignItems: 'center', color: '#C38BFF', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>{peso(s.planned)} planned ›</Link>}
 
       {p ? <>
       <div className="glass" style={{ borderRadius: 22, padding: '14px 16px 10px' }}>
@@ -174,7 +172,7 @@ export default function Today() {
         <Link href="/budgets" className="glass press" style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '12px 14px', borderRadius: 20, textDecoration: 'none' }}>
           <span className="small muted">{s.left < 0 ? 'Over this period' : 'Left this period'}</span>
           <b style={{ fontSize: 20, color: s.left < 0 ? 'var(--over)' : undefined }}>{peso(Math.abs(s.left))}</b>
-          <span style={{ fontSize: 12, color: 'var(--muted)' }}>of {peso(s.limit)}</span>
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>{s.planned > 0 ? 'after ' + peso(s.planned) + ' planned' : 'of ' + peso(s.limit)}</span>
         </Link>
         <div className="glass" style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '12px 14px', borderRadius: 20 }}>
           <span className="small muted">Not assigned</span>
@@ -207,12 +205,10 @@ export default function Today() {
       </div>
       </>}
       <div className="row" style={{ justifyContent: 'flex-end', padding: '0 4px', marginTop: -4 }}>
-        <button onClick={() => toggle('month')} aria-expanded={panel === 'month'} style={{ minHeight: 36, border: 0, background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}>{panel === 'month' ? 'Hide' : 'Calendar ›'}</button>
+        <Link href="/calendar" style={{ minHeight: 44, display: 'flex', alignItems: 'center', color: 'var(--muted)', fontSize: 13, textDecoration: 'none' }}>Calendar ›</Link>
       </div>
       {panel === 'trend' && <TrendPanel data={data} now={now} />}
-      {panel === 'month' && <MonthCalendar data={data} now={now} picked={pick && (Number(pick.slice(0, 4)) + '-' + Number(pick.slice(5, 7)) + '-' + Number(pick.slice(8, 10)))} onPick={(y, mo, d) => setPick(dayKey(y, mo, d))} />}
 
-      <ComingUp data={data} now={now} />
       {(data.owed || []).some((o) => o.status === 'open') && <Owed data={data} />}
 
       <div key={pick || 'recent'} className="glass card strong rise" style={{ display: 'flex', flexDirection: 'column', gap: 9, borderRadius: 24 }}>

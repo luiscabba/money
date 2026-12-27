@@ -6,7 +6,7 @@ import Moni from './Moni';
 
 // Four tabs, with Moni in its own circle to the right. Invest lives inside Worth (its second tab), so /invest lights Worth.
 export const TABS = [['/', 'Today'], ['/trends', 'Trends'], ['/budgets', 'Budgets'], ['/networth', 'Worth']];
-const TAB_OF = { '/invest': '/networth' };
+const TAB_OF = { '/invest': '/networth', '/calendar': '/' };
 
 let lastTab = -1;
 

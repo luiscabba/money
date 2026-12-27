@@ -1,8 +1,7 @@
 'use client';
 import { useState } from 'react';
-import Link from 'next/link';
 import Seg from './Seg';
-import { Delta } from './TrendPills';
+import { Delta } from './Delta';
 import { peso } from '../lib/money';
 import { weekTrend, monthTrend } from '../lib/trends';
 
@@ -34,7 +33,6 @@ export default function TrendPanel({ data, now }) {
           <span style={{ display: 'flex', gap: 10 }}><span className="muted">{peso(x.cur)}</span><span style={{ minWidth: 62, textAlign: 'right', fontWeight: 700 }}><Delta p={x.pct} /></span></span>
         </div>
       ))}
-      <Link href="/recap" className="chip" style={{ alignSelf: 'flex-start' }}>Last week's recap ›</Link>
     </div>
   );
 }

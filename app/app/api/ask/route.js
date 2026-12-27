@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { sheetGet, sheetPost } from '../../../lib/sheet';
-import { useDb } from '../../../lib/db';
 import { loadData, rules } from '../../../lib/store';
 import { select } from '../../../lib/db';
 import { manila } from '../../../lib/core';
@@ -15,17 +13,10 @@ export async function POST(req) {
   const list = (Array.isArray(messages) ? messages : []).slice(-12);
   if (!list.length || list[list.length - 1].role !== 'user') return NextResponse.json({ reply: 'Ask me something.', actions: [] });
 
-  // Without a key on Vercel, the Apps Script answers (no streaming, no photos).
-  if (!process.env.CLAUDE_API_KEY && !useDb()) {
-    const msgs = list.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 2000) }));
-    const out = await sheetPost({ action: 'ask', messages: msgs });
-    return NextResponse.json(out, { status: out.error ? 400 : 200 });
-  }
-
   if (!process.env.CLAUDE_API_KEY) return NextResponse.json({ reply: 'Add CLAUDE_API_KEY in Vercel to use Moni.', actions: [] });
   // Thirteen months so yearly bills (insurance, domains) are visible; the prompt still lists only recent rows.
-  const data = useDb() ? await loadData(13) : await sheetGet({ months: 13 });
-  if (useDb()) {
+  const data = await loadData(13);
+  {
     // What Moni needs on top of the screens: the category rules and the change log it can undo from.
     const [rl, ch] = await Promise.all([rules().catch(() => []), select('changes', 'select=id,at,actor,op,undone_at&actor=eq.app&order=id.desc&limit=15').catch(() => [])]);
     data.rules = rl;

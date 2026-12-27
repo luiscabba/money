@@ -10,9 +10,6 @@ function headers(extra) {
   return h;
 }
 
-// The app reads the sheet until DATA_SOURCE=db is set in Vercel (the switch-over).
-export const useDb = () => !!process.env.SUPABASE_SECRET_KEY && process.env.DATA_SOURCE === 'db';
-
 async function call(path, { method = 'GET', body, prefer, range } = {}) {
   const h = headers(prefer ? { Prefer: prefer } : {});
   if (range) h.Range = range;
