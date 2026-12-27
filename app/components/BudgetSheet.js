@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Sheet, CATS } from './TxSheet';
 import { change } from './apply';
+import { currentPeriod } from '../lib/period';
 import { peso, MONTHS, netExpenses, daysIn, pad } from '../lib/money';
 
 // Spending per month in these categories: the last three full months and this one so far.
@@ -21,7 +22,8 @@ const num = (s) => Math.max(0, Math.round(Number(String(s).replace(/[^\d.]/g, ''
 function limitAfter(data, now, delta) {
   const total = (data.budgets || []).reduce((a, b) => a + b.budget, 0);
   const setAside = (data.goalPlan && data.goalPlan.setAside) || 0;
-  const n = daysIn(now.y, now.m);
+  const p = currentPeriod(data, now);
+  const n = p ? p.days * 2 : daysIn(now.y, now.m);
   return [Math.round((total - setAside) / n), Math.round((total + delta - setAside) / n)];
 }
 
@@ -53,7 +55,10 @@ function Limit({ data, now, delta }) {
 
 const pick = { minHeight: 40, fontSize: 13 };
 
-export function EditBudget({ data, now, budget, onClose }) {
+export function EditBudget({ data, now, budget: shown, onClose }) {
+  // Budgets are set by the month; a pay period uses half.
+  const budget = { ...shown, budget: shown.monthly || shown.budget };
+  const half = !!currentPeriod(data, now);
   const [amt, setAmt] = useState(String(budget.budget));
   const [busy, setBusy] = useState(false);
   const months = history(data, budget.includes, now);
@@ -74,6 +79,7 @@ export function EditBudget({ data, now, budget, onClose }) {
         </div>
         <button className="iconbtn" aria-label="More" onClick={() => step(500)} style={{ width: 52, height: 52, fontSize: 24 }}>+</button>
       </div>
+      {half && <span className="small muted" style={{ alignSelf: 'center', marginTop: -8 }}>{peso(Math.round(v / 2))} each pay period</span>}
       <Bars months={months} target={v} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button className="chip" style={pick} onClick={() => setAmt(String(avg))}>Average {peso(avg)}</button>

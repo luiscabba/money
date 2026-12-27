@@ -156,6 +156,12 @@ export async function gaps() {
   }));
 }
 
+// Messages the app couldn't read yet. While there are any, spending and balances are missing money.
+export async function intake() {
+  const rows = await select('inbox_log', 'select=processed_at&result=like.error*&order=processed_at&limit=1000');
+  return { failed: rows.length, since: rows[0] ? manilaDay(rows[0].processed_at) : '' };
+}
+
 export async function notes() {
   return (await select('notes', 'select=*&order=added_at')).filter((n) => n.note).map((n) => ({ id: n.id, text: n.note }));
 }
@@ -210,10 +216,10 @@ export async function goalPending(pre) {
 // Everything the screens need, fetched in parallel (about two round trips instead of six in a row).
 export async function loadData(months = 13) {
   const nick = names();
-  const SETTINGS = ['goal_floor', 'goal_sweep_pending', 'goal_matches', 'bills_hidden', 'calendar_events', 'calendar_dismissed'];
-  const [bs, tx, nw, hold, ih, ow, pl, gp, nt, gs, mv, st] = await Promise.all([
+  const SETTINGS = ['goal_floor', 'goal_sweep_pending', 'goal_matches', 'bills_hidden', 'calendar_events', 'calendar_dismissed', 'pay_periods'];
+  const [bs, tx, nw, hold, ih, ow, pl, gp, nt, gs, mv, st, inb] = await Promise.all([
     budgets(), transactions(months, nick), netWorth(), holdings(), investHistory(), owed(), plans(), gaps(), notes(),
-    goals(), goalMoves(), select('settings', 'select=key,value&key=in.(' + SETTINGS.join(',') + ')')
+    goals(), goalMoves(), select('settings', 'select=key,value&key=in.(' + SETTINGS.join(',') + ')'), intake()
   ]);
   const set = Object.fromEntries(st.map((r) => [r.key, r.value]));
   const g = planFrom(gs, mv, set.goal_floor === undefined ? null : set.goal_floor, bs, nw);
@@ -226,7 +232,8 @@ export async function loadData(months = 13) {
     allowance: Math.round((total - g.plan.setAside) / new Date(yy, mm, 0).getDate()),
     goals: g.list, goalMoves: g.moves, goalPlan: g.plan, goalPending: pending, billsHidden: Array.isArray(hiddenBills) ? hiddenBills : [],
     calendarEvents: Array.isArray(set.calendar_events) ? set.calendar_events : [], calendarDismissed: Array.isArray(set.calendar_dismissed) ? set.calendar_dismissed : [],
-    budgets: bs, transactions: tx, netWorth: nw, holdings: hold, investHistory: ih, owed: ow, plans: pl, gaps: gp, notes: nt,
+    payPeriods: set.pay_periods && typeof set.pay_periods === 'object' ? set.pay_periods : {},
+    budgets: bs, transactions: tx, netWorth: nw, holdings: hold, investHistory: ih, owed: ow, plans: pl, gaps: gp, notes: nt, intake: inb,
     categories: CATEGORIES
   };
 }

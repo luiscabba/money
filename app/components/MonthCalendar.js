@@ -1,18 +1,19 @@
 'use client';
 import { useState } from 'react';
 import Ring from './Ring';
-import { peso, MONTHS, daysIn, weekdayOf, allowanceFor, expensesByDay, sum, monthSpent } from '../lib/money';
+import { dayLimit } from '../lib/period';
+import { peso, MONTHS, daysIn, weekdayOf, dayKey, expensesByDay, sum, monthSpent } from '../lib/money';
 
 export default function MonthCalendar({ data, now, onPick, picked }) {
   const [ym, setYm] = useState({ y: now.y, m: now.m });
   const isNow = ym.y === now.y && ym.m === now.m;
   const lastDay = isNow ? now.d : daysIn(ym.y, ym.m);
-  const allow = allowanceFor(data, ym.y, ym.m);
+  const limitOf = (d) => dayLimit(data, dayKey(ym.y, ym.m, d));
   const byDay = expensesByDay(data, ym.y, ym.m);
   const n = daysIn(ym.y, ym.m);
   const lead = weekdayOf(ym.y, ym.m, 1);
   let under = 0;
-  for (let d = 1; d <= lastDay; d++) if (sum(byDay[d] || []) <= allow) under++;
+  for (let d = 1; d <= lastDay; d++) if (sum(byDay[d] || []) <= limitOf(d)) under++;
   const shift = (k) => {
     const d = new Date(ym.y, ym.m - 1 + k, 1);
     if (d.getFullYear() > now.y || (d.getFullYear() === now.y && d.getMonth() + 1 > now.m)) return;
@@ -36,7 +37,7 @@ export default function MonthCalendar({ data, now, onPick, picked }) {
         {Array.from({ length: n }).map((_, i) => {
           const d = i + 1;
           const future = d > lastDay;
-          const ds = sum(byDay[d] || []);
+          const ds = sum(byDay[d] || []), allow = limitOf(d);
           const key = ym.y + '-' + ym.m + '-' + d;
           return (
             <button key={key} className={'day' + (picked === key ? ' sel' : '')} disabled={future} onClick={() => onPick(ym.y, ym.m, d)} aria-label={MONTHS[ym.m - 1] + ' ' + d + (future ? '' : ', ' + peso(ds))}>

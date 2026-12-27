@@ -1,5 +1,6 @@
 // Pure calculations shared by the screens.
 import { atmFee } from './core';
+import { dayLimit } from './period';
 
 export const peso = (n) => '₱' + Math.round(n || 0).toLocaleString('en-US');
 export const usd = (n) => '$' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -96,7 +97,6 @@ export function needsReview(data) {
 }
 
 export function streakUnder(data, now) {
-  const allow = allowanceFor(data, now.y, now.m);
   const byKey = {};
   netExpenses(data).forEach((t) => { byKey[t.date.slice(0, 10)] = (byKey[t.date.slice(0, 10)] || 0) + t.amount; });
   let streak = 0;
@@ -104,7 +104,7 @@ export function streakUnder(data, now) {
   for (let k = 0; k < 120; k++) {
     const d = new Date(base.getTime() - k * 86400000);
     const key = dayKey(d.getFullYear(), d.getMonth() + 1, d.getDate());
-    if ((byKey[key] || 0) <= allow) streak++; else break;
+    if ((byKey[key] || 0) <= dayLimit(data, key)) streak++; else break;
   }
   return streak;
 }
@@ -121,7 +121,7 @@ export function avgMonthlySpend(data, now) {
 
 // App wallets (Lalamove, Grab, ShopeePay…): a top-up is a Transfer Out whose merchant is "<Brand> Wallet";
 // spending paid from it has that name as its source. Maya Wallet is a bank account, not one of these.
-export const isAppWallet = (s) => /\bwallet$/i.test(String(s || '').trim()) && !/^maya\b/i.test(String(s || '').trim());
+export const isAppWallet = (s) => /\bwallet$/i.test(String(s || '').trim()) && !/\bmaya wallet$/i.test(String(s || '').trim());
 
 export function appWallets(data) {
   // The server works these out over all time and from any balance set for them.

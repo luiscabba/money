@@ -41,7 +41,7 @@ export function sourceAccount(source) {
 }
 
 // An app wallet (Lalamove, Grab, ShopeePay…) is named "<Brand> Wallet"; Maya Wallet is part of Maya.
-export const isAppWallet = (s) => /\bwallet$/i.test(String(s || '').trim()) && !/^maya\b/i.test(String(s || '').trim());
+export const isAppWallet = (s) => /\bwallet$/i.test(String(s || '').trim()) && !/\bmaya wallet$/i.test(String(s || '').trim());
 export const walletKey = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 // ATMs add a small fee to the round amount: ₱518 is ₱500 in cash and an ₱18 fee.

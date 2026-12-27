@@ -1,5 +1,6 @@
 // Events from Luis's Google Calendar that have a place: what they'll likely cost and which budget pays.
-import { budgetGroups } from './money';
+import { manilaNow } from './money';
+import { currentBudgets } from './period';
 
 const GUESS = [
   [/dinner|lunch|breakfast|brunch|coffee|caf[eé]|drinks|bar\b|eat|food|resto|merienda|snack|samgy|buffet/i, 'Food & Drinks'],
@@ -22,11 +23,11 @@ export function upcomingEvents(data, now = new Date()) {
     .sort((a, b) => (a.start < b.start ? -1 : 1));
 }
 
-// The budget an event would come out of, and what's left in it this month.
-export function eventBudget(data, e, y, m) {
+// The budget an event would come out of, and what's left in it now.
+export function eventBudget(data, e) {
   const cat = eventCategory(e.title);
   if (!cat) return null;
-  const g = budgetGroups(data, y, m).find((b) => b.includes.indexOf(cat) >= 0);
+  const g = currentBudgets(data, manilaNow()).groups.find((b) => b.includes.indexOf(cat) >= 0);
   if (!g) return null;
   return { name: g.name, left: Math.round(g.budget - g.spent), category: cat };
 }

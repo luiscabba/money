@@ -5,12 +5,12 @@ import Shell, { Loading } from '../../components/Shell';
 import Ring from '../../components/Ring';
 import useData from '../../components/useData';
 import Bills from '../../components/Bills';
-import Owed from '../../components/Owed';
 import Seg from '../../components/Seg';
 import Goals from '../../components/Goals';
 import { EditBudget, NewBudget } from '../../components/BudgetSheet';
+import { currentBudgets } from '../../lib/period';
 import { openTx } from '../../components/apply';
-import { peso, MONTHS, manilaNow, daysIn, budgetGroups, totalBudget, monthSpent } from '../../lib/money';
+import { peso, MONTHS, manilaNow } from '../../lib/money';
 
 export default function Budgets() {
   const { data, error } = useData();
@@ -23,16 +23,12 @@ export default function Budgets() {
   useEffect(() => {
     const u = new URL(window.location.href);
     const t = u.searchParams.get('tab');
-    if (t && ['budgets', 'goals', 'bills', 'owed'].includes(t)) { setTab(t); u.searchParams.delete('tab'); window.history.replaceState(null, '', u.pathname + u.search); }
+    if (t && ['budgets', 'goals', 'bills'].includes(t)) { setTab(t); u.searchParams.delete('tab'); window.history.replaceState(null, '', u.pathname + u.search); }
   }, []);
   if (!data) return <Shell glow="b"><Loading error={error} /></Shell>;
 
-  const n = daysIn(now.y, now.m);
-  const pace = now.d / n;
-  const groups = budgetGroups(data, now.y, now.m);
-  const total = totalBudget(data);
-  const setAside = (data.goalPlan && data.goalPlan.setAside) || 0;
-  const left = total - setAside - monthSpent(data, now.y, now.m);
+  const { period, groups, total, left, day, days, pace } = currentBudgets(data, now);
+  const setAside = Math.round(((data.goalPlan && data.goalPlan.setAside) || 0) / (period ? 2 : 1));
   const cur = groups[sel] || groups[0];
   // Same merchant once, with how many times and the total.
   const groupsOf = (items) => {
@@ -46,15 +42,14 @@ export default function Budgets() {
     <Shell glow="b">
       <div className="row" style={{ alignItems: 'baseline' }}>
         <h1 className="h1">Budgets</h1>
-        <div className="small muted">{Math.round(pace * 100)}% of {MONTHS[now.m - 1]} gone</div>
+        <div className="small muted">{period ? 'Day ' + day + ' of ' + days : Math.round(pace * 100) + '% of ' + MONTHS[now.m - 1] + ' gone'}</div>
       </div>
-      <Seg label="Section" options={[['budgets', 'Budgets'], ['goals', 'Goals'], ['bills', 'Bills'], ['owed', 'Owed']]} value={tab} onChange={setTab} />
+      <Seg label="Section" options={[['budgets', 'Budgets'], ['goals', 'Goals'], ['bills', 'Bills']]} value={tab} onChange={setTab} />
       {tab === 'goals' && <Goals data={data} now={now} />}
       {tab === 'bills' && <Bills data={data} now={now} />}
-      {tab === 'owed' && <Owed data={data} />}
       {tab === 'budgets' && <>
       <div className="glass card strong row">
-        <div><div className="small muted">Left in {MONTHS[now.m - 1]}</div><div style={{ fontSize: 26, fontWeight: 800, color: left < 0 ? 'var(--over)' : undefined }}>{left < 0 ? '−' + peso(-left) : peso(left)}</div></div>
+        <div><div className="small muted">{period ? (period.late ? 'Left until pay lands' : 'Left until ' + MONTHS[Number(period.next.slice(5, 7)) - 1].slice(0, 3) + ' ' + Number(period.next.slice(8))) : 'Left in ' + MONTHS[now.m - 1]}</div><div style={{ fontSize: 26, fontWeight: 800, color: left < 0 ? 'var(--over)' : undefined }}>{left < 0 ? '−' + peso(-left) : peso(left)}</div></div>
         <div style={{ textAlign: 'right' }}><div className="small muted">Budget</div><div style={{ fontSize: 18, fontWeight: 700 }}>{peso(total)}</div>{setAside > 0 && <button onClick={() => setTab('goals')} style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 700, color: '#C38BFF' }}>{peso(setAside)} to goals</button>}</div>
       </div>
 
@@ -84,7 +79,7 @@ export default function Budgets() {
             <span>{cur.name} · {peso(cur.spent)} / {peso(cur.budget)}</span>
             <button className="chip on" onClick={() => setSheet('edit')} style={{ minHeight: 36, padding: '0 14px', fontSize: 13 }}>Edit</button>
           </div>
-          {top.length === 0 && <div className="small muted">Nothing yet this month.</div>}
+          {top.length === 0 && <div className="small muted">Nothing yet this {period ? 'period' : 'month'}.</div>}
           {top.slice(0, 8).map((t) => (
             <div key={t.merchant}>
               <button onClick={() => (t.n > 1 ? setOpen(open === t.merchant ? '' : t.merchant) : openTx(cur.items.find((x) => x.merchant === t.merchant)))} aria-expanded={open === t.merchant} className="row small" style={{ width: '100%', border: 0, background: 'transparent', padding: '4px 0', color: '#D3D7E0', cursor: 'pointer', fontSize: 13 }}>

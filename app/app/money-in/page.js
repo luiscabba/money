@@ -6,7 +6,7 @@ import useData from '../../components/useData';
 import useToday from '../../components/useToday';
 import { openTx } from '../../components/apply';
 import { peso, pad, netExpenses } from '../../lib/money';
-import { ACCOUNT_COLORS, accountOf, direction, kindLabel, rowName, weekLabel, exact } from '../../lib/flow';
+import { ACCOUNT_COLORS, earnedIn, accountOf, direction, kindLabel, rowName, weekLabel, exact } from '../../lib/flow';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const FROM_COLORS = ['#3DDC97', '#C38BFF', '#4D7CFF', '#FF8A3D', '#5ECFD1'];
@@ -24,20 +24,22 @@ export default function MoneyIn() {
     const y = d.getFullYear(), m = d.getMonth() + 1, prefix = y + '-' + pad(m) + '-';
     const rows = (data.transactions || []).filter((t) => t.date.startsWith(prefix) && direction(t) === 'in').sort((a, b) => (a.date < b.date ? 1 : -1));
     const moved = (data.transactions || []).filter((t) => t.date.startsWith(prefix) && direction(t) === 'move' && /In|Income/.test(t.type)).reduce((a, t) => a + t.amount, 0);
-    const total = rows.reduce((a, t) => a + t.amount, 0);
-    const earned = rows.filter((t) => t.type !== 'Refund').reduce((a, t) => a + t.amount, 0);
+    // Same income as the savings rate on Worth. Refunds already lower spending, so they aren't income too.
+    const paid = rows.filter((t) => t.type !== 'Refund');
+    const earned = earnedIn(data, prefix), total = earned;
+    const refunds = rows.reduce((a, t) => a + t.amount, 0) - earned;
     const spent = netExpenses(data).filter((t) => t.date.startsWith(prefix)).reduce((a, t) => a + t.amount, 0);
     const payers = {};
-    rows.forEach((t) => { const k = t.type === 'Refund' ? 'Refunds and cashback' : rowName(t); payers[k] = (payers[k] || 0) + t.amount; });
+    paid.forEach((t) => { const k = rowName(t); payers[k] = (payers[k] || 0) + t.amount; });
     const from = Object.entries(payers).sort((a, b) => b[1] - a[1]);
     const byAcct = {};
-    rows.forEach((t) => { const a = accountOf(t.source); byAcct[a] = (byAcct[a] || 0) + t.amount; });
+    paid.forEach((t) => { const a = accountOf(t.source); byAcct[a] = (byAcct[a] || 0) + t.amount; });
     const oldest = (data.transactions || []).reduce((a, t) => (t.date < a ? t.date : a), '9999');
-    return { y, m, rows, moved, total, earned, spent, from, byAcct: Object.entries(byAcct).sort((a, b) => b[1] - a[1]), canBack: oldest < prefix };
+    return { y, m, rows, refunds, moved, total, earned, spent, from, byAcct: Object.entries(byAcct).sort((a, b) => b[1] - a[1]), canBack: oldest < prefix };
   }, [data, now.y, now.m, back]);
 
   if (!data || !view) return <Shell tabs={false}><Loading error={error} /></Shell>;
-  const { y, m, rows, moved, total, earned, spent, from, byAcct, canBack } = view;
+  const { y, m, rows, refunds, moved, total, earned, spent, from, byAcct, canBack } = view;
   const kept = earned - spent;
   const top = from.slice(0, 5);
   const rest = from.slice(5).reduce((a, [, v]) => a + v, 0);
@@ -80,6 +82,7 @@ export default function MoneyIn() {
             </div>
           ))}
           {rest > 0 && <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--dim)' }} /><span style={{ flex: 1 }}>Everyone else</span><b>{peso(rest)}</b></div>}
+          {refunds >= 1 && <span className="small muted">{peso(refunds)} in refunds and cashback is taken off spending instead.</span>}
           {moved > 0 && <span className="small muted">⇄ {peso(moved)} moved between your own accounts isn't counted.</span>}
         </div>
       )}

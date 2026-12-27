@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { peso } from '../lib/money';
-import { safeToSpend } from '../lib/safe';
+import { safeToSpend, span } from '../lib/safe';
 import { upcomingEvents, eventBudget } from '../lib/calendar';
 import { askMoney, change } from './apply';
 import { Sheet } from './TxSheet';
@@ -20,15 +20,14 @@ function Badge({ date, plan }) {
   return <span aria-hidden="true" style={box}><span style={{ fontSize: 11, fontWeight: 800, color: plan ? '#C38BFF' : 'var(--over)' }}>{DAYS[d.getDay()]}</span><span style={{ fontSize: 20, fontWeight: 800 }}>{d.getDate()}</span></span>;
 }
 
-// Monday to Sunday of today's week, as YYYY-MM-DD.
-function weekOf(now) {
-  const t = new Date(now.y, now.m - 1, now.d);
-  const mon = new Date(t.getTime() - ((t.getDay() + 6) % 7) * 86400000);
-  return [keyOf(t), keyOf(new Date(mon.getTime() + 6 * 86400000))];
+// Today and the last day the current limit covers, as YYYY-MM-DD.
+function spanOf(data, now) {
+  const s = span(data, now);
+  return [keyOf(new Date(now.y, now.m - 1, now.d)), s.end, s.period ? 'period' : 'week'];
 }
 
 function PlanSheet({ data, now, plan, onClose }) {
-  const [today, sun] = weekOf(now);
+  const [today, sun, unit] = spanOf(data, now);
   const tmr = keyOf(new Date(now.y, now.m - 1, now.d + 1));
   const [what, setWhat] = useState(plan ? plan.what : '');
   const [amt, setAmt] = useState(plan ? String(plan.amount) : '');
@@ -64,7 +63,7 @@ function PlanSheet({ data, now, plan, onClose }) {
           {chip('Pick a date', picking, () => setPicking(true))}
         </div>
         {picking && <input type="date" aria-label="Date" className="input" style={{ minHeight: 48, fontSize: 16 }} value={date} min={today} onChange={(e) => setDate(e.target.value)} />}
-        {date && date > sun && <span className="small muted">Counts from that week.</span>}
+        {date && date > sun && <span className="small muted">Counts from that {unit}.</span>}
       </div>
       <div className="row" style={{ padding: '12px 14px', borderRadius: 16, background: 'rgba(195,139,255,0.12)' }}>
         <span className="small" style={{ color: '#D3D7E0' }}>Safe to spend today</span>
@@ -85,7 +84,7 @@ function PlanSheet({ data, now, plan, onClose }) {
 export default function ComingUp({ data, now }) {
   const [busy, setBusy] = useState('');
   const [open, setOpen] = useState(null); // a plan, 'new', or null
-  const [today, sun] = weekOf(now);
+  const [today, sun, unit] = spanOf(data, now);
   const plans = (data.plans || []).filter((p) => p.status === 'planned' && (!p.date || p.date >= today))
     .map((p) => ({ kind: 'plan', key: 'p' + p.id, sort: p.date || '0', plan: p }));
   const events = upcomingEvents(data).slice(0, 3).map((e) => ({ kind: 'event', key: 'e' + e.id, sort: e.start.slice(0, 10), event: e }));
@@ -102,7 +101,7 @@ export default function ComingUp({ data, now }) {
         const sep = i > 0 && <div aria-hidden="true" style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />;
         if (it.kind === 'plan') {
           const p = it.plan;
-          const note = !p.date ? 'No date · counts this week' : p.date > sun ? 'Next week or later' : p.date === today ? 'Today' : 'This week';
+          const note = !p.date ? 'No date · counts this ' + unit : p.date > sun ? 'Next ' + unit + ' or later' : p.date === today ? 'Today' : 'This ' + unit;
           return (
             <div key={it.key} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>{sep}
               <button className="press" onClick={() => setOpen(p)} style={{ display: 'flex', gap: 12, alignItems: 'center', width: '100%', border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer', color: 'var(--ink)' }}>
@@ -115,7 +114,7 @@ export default function ComingUp({ data, now }) {
         }
         const e = it.event;
         const d = dayOf(e.start);
-        const b = eventBudget(data, e, d.getFullYear(), d.getMonth() + 1);
+        const b = eventBudget(data, e);
         return (
           <div key={it.key} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{sep}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>

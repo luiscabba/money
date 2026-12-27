@@ -7,8 +7,9 @@ import CountUp from '../../components/CountUp';
 import Seg from '../../components/Seg';
 import WorthSwitch from '../../components/WorthSwitch';
 import Link from 'next/link';
-import { earnedIn, colorOf } from '../../lib/flow';
-import { peso, usd, manilaNow, pad, netExpenses, appWallets, daysIn, totalBudget } from '../../lib/money';
+import { currentBudgets } from '../../lib/period';
+import { earnedIn, direction, colorOf } from '../../lib/flow';
+import { peso, usd, manilaNow, pad, netExpenses, appWallets, } from '../../lib/money';
 
 export default function NetWorth() {
   const { data, error } = useData();
@@ -17,8 +18,8 @@ export default function NetWorth() {
   const [span, setSpan] = useState('30');
   if (!data) return <Shell glow="a"><Loading error={error} /></Shell>;
 
-  const acc = (data.netWorth.accounts || []).filter((a) => a.php > 0)
-    .concat(appWallets(data).filter((w) => w.php > 0).map((w) => ({ name: w.name, currency: 'PHP', balance: w.php, php: w.php, asOf: w.asOf })));
+  const acc = (data.netWorth.accounts || []).filter((a) => Math.abs(a.php) >= 1)
+    .concat(appWallets(data).map((w) => ({ name: w.name, currency: 'PHP', balance: w.php, php: w.php, asOf: w.asOf })));
   const total = acc.reduce((a, x) => a + x.php, 0);
   const cash = acc.filter((a) => a.name !== 'IBKR').reduce((a, x) => a + x.php, 0);
   const prefix = now.y + '-' + pad(now.m) + '-';
@@ -26,10 +27,16 @@ export default function NetWorth() {
   // Income plus money people sent (family included); moving your own money between accounts doesn't count.
   const income = earnedIn(data, prefix);
   const spent = netExpenses(data).filter((t) => t.date.startsWith(prefix)).reduce((a, t) => a + t.amount, 0);
-  const kept = income ? Math.round(((income - spent) / income) * 100) : null;
+  // The rate on this card follows the pay period once there is one: its pay and spending, not a half-finished month's.
+  const cb = currentBudgets(data, now);
+  const pp = cb.period;
+  const rateIn = pp ? data.transactions.filter((t) => t.date.slice(0, 10) >= pp.start && direction(t) === 'in' && t.type !== 'Refund').reduce((a, t) => a + t.amount, 0) : income;
+  const rateOut = pp ? cb.spent : spent;
+  const kept = rateIn ? Math.round(((rateIn - rateOut) / rateIn) * 100) : null;
   const invested = (acc.find((a) => a.name === 'IBKR') || {}).php || 0;
-  const budget = totalBudget(data);
-  const pace = Math.round((spent / now.d) * daysIn(now.y, now.m));
+  // Where spending is heading by the end of the pay period (or the month, before the first one).
+  const budget = Math.round(cb.limit);
+  const pace = Math.round((cb.spent / cb.day) * cb.days);
   const forGoals = (data.goalPlan && data.goalPlan.tagged) || 0;
   const hist = data.netWorth.history || [];
   const prevRow = hist.length > 1 ? hist[hist.length - 2] : null;
@@ -51,11 +58,13 @@ export default function NetWorth() {
   }
   const stale = acc.filter((a) => a.name !== 'IBKR' && a.asOf && (Date.now() - new Date(a.asOf).getTime()) / 86400000 > 30).map((a) => a.name);
 
+  // The ring can only draw what he has; an account below zero still counts in the total.
+  const held = acc.reduce((a, x) => a + Math.max(0, x.php), 0);
   const C = 2 * Math.PI * 100;
   let start = 0;
   const segs = acc.map((a, i) => {
-    const len = (C * a.php) / total;
-    const vis = Math.max(len - 3, 1.5);
+    const len = held ? (C * Math.max(0, a.php)) / held : 0;
+    const vis = len ? Math.max(len - 3, 1.5) : 0;
     const s = { color: colorOf(a.name), dash: vis + ' ' + (C - vis), off: -start, op: sel === -1 || sel === i ? 1 : 0.25 };
     start += len;
     return s;
@@ -107,16 +116,16 @@ export default function NetWorth() {
             <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: colorOf(a.name) }} />
             <span style={{ flex: 1, textAlign: 'left' }}>{a.name}</span>
             <span className="muted" style={{ fontWeight: 500 }}>{(a.php / total) * 100 < 1 ? '<1' : Math.round((a.php / total) * 100)}%</span>
-            <span style={{ minWidth: 86, textAlign: 'right' }}>{peso(a.php)}</span>
+            <span style={{ minWidth: 86, textAlign: 'right' }}>{a.php < 0 ? '−' + peso(-a.php) : peso(a.php)}</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5C6370" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </Link>
         ))}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
-        <Stat href="/money-in" label="Savings rate" value={kept === null ? '–' : kept + '%'} sub={income ? peso(Math.max(0, income - spent)) + ' kept of ' + peso(income) + ' in' : 'Nothing came in yet this month'} pct={kept === null ? null : Math.max(0, kept) / 100} color="var(--under)" />
+        <Stat href="/money-in" label={pp ? 'Kept this period' : 'Savings rate'} value={kept === null ? '–' : kept + '%'} sub={rateIn ? (rateIn >= rateOut ? peso(rateIn - rateOut) + ' kept of ' : peso(rateOut - rateIn) + ' more out than ') + peso(rateIn) + ' in' : 'Nothing came in yet this ' + (pp ? 'period' : 'month')} pct={kept === null ? null : Math.max(0, kept) / 100} color="var(--under)" />
         <Stat label="Invested" value={total ? Math.round((invested / total) * 100) + '%' : '–'} sub={peso(invested) + ' in IBKR'} pct={total ? invested / total : null} color="#F0974F" />
-        <Stat label={MONTH_NAMES[now.m - 1] + ' pace'} value={peso(pace)} valueColor={pace > budget ? 'var(--over)' : undefined} sub={pace > budget ? peso(pace - budget) + ' over the ' + peso(budget) + ' budget' : peso(budget - pace) + ' under the ' + peso(budget) + ' budget'} pct={budget ? Math.min(1, pace / Math.max(pace, budget)) : null} mark={budget && pace > budget ? budget / pace : null} color={pace > budget ? 'var(--over)' : 'var(--under)'} />
+        <Stat label={(cb.period ? 'Pay period' : MONTH_NAMES[now.m - 1]) + ' pace'} value={peso(pace)} valueColor={pace > budget ? 'var(--over)' : undefined} sub={pace > budget ? peso(pace - budget) + ' over the ' + peso(budget) + ' budget' : peso(budget - pace) + ' under the ' + peso(budget) + ' budget'} pct={budget ? Math.min(1, pace / Math.max(pace, budget)) : null} mark={budget && pace > budget ? budget / pace : null} color={pace > budget ? 'var(--over)' : 'var(--under)'} />
         <Stat label="For goals" value={peso(forGoals)} sub="Set aside in Maya" pct={cash ? Math.min(1, forGoals / cash) : null} color="#C38BFF" />
       </div>
       {stale.length > 0 && <div className="small" style={{ color: 'var(--ahead)' }}>Update {stale.join(', ')}: last balance is over 30 days old.</div>}

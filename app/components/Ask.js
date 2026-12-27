@@ -262,7 +262,7 @@ export default function Ask({ button = true }) {
   const chips = [];
   if (data) { const rv = needsReview(data).length; if (rv > 1) chips.push(`Help me sort ${rv} payments`); }
   if (data) { try { const s = safeToSpend(data, manilaNow()); if (s.safe < 0) chips.push(`Why am I ${peso(-s.safe)} over today?`); } catch (e) {} }
-  chips.push('Where did my money go this week?', 'Can I afford ', 'What if I ', 'Log a payment: ');
+  chips.push('Where did my money go this week?', 'Can I afford ', 'What if I ', 'Log a payment: ', 'Someone owes me: ');
   const startChip = (c) => { if (/[: ]$/.test(c)) { setText(c); setTimeout(() => input.current && input.current.focus(), 50); } else send(c); };
   const last = msgs.length - 1;
   const lastMsg = msgs[last];

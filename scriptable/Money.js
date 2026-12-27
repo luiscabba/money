@@ -79,7 +79,7 @@ async function build(d) {
     const face = await img(d.moni.mono);
     if (face) { const i = row.addImage(face); i.imageSize = new Size(30, 30); }
     const col = row.addStack(); col.layoutVertically();
-    text(col, peso(d.week.spent) + ' this week', 14, 'heavy', Color.white());
+    text(col, peso(d.week.spent) + ' ' + (d.week.word || 'this week'), 14, 'heavy', Color.white());
     text(col, 'of ' + peso(d.week.limit), 12, 'bold', new Color('#FFFFFF', 0.8));
     return w;
   }
@@ -110,7 +110,7 @@ async function build(d) {
   mid.addSpacer();
   const r = mid.addStack(); r.layoutVertically();
   const wk = text(r, peso(d.week.spent), 16, 'heavy'); wk.rightAlignText();
-  const wl = text(r, 'this week', 12, 'medium', C.muted); wl.rightAlignText();
+  const wl = text(r, d.week.word || 'this week', 12, 'medium', C.muted); wl.rightAlignText();
   if (d.goal) {
     w.addSpacer(8);
     const gl = w.addStack();

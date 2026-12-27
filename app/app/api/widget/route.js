@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import { loadData, setting } from '../../../lib/store';
 import { netExpenses } from '../../../lib/money';
-import { safeToSpend } from '../../../lib/safe';
+import { safeToSpend, todayLimit } from '../../../lib/safe';
 import { manila, peso } from '../../../lib/core';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +25,7 @@ export async function GET(req) {
   const spent = Math.round(netExpenses(data).filter((x) => x.date.startsWith(today)).reduce((a, x) => a + x.amount, 0));
   const wk = safeToSpend(data, { y, m, d });
   // Today's limit is the same rolling share as the app's Safe to spend ring.
-  const limit = Math.max(1, Math.round(wk.today + wk.safe));
+  const limit = Math.max(1, todayLimit(wk));
   const plan = data.goalPlan || { goals: [] };
   const top = plan.goals[0] || null;
   const funded = plan.goals.find((g) => g.status === 'funded');
@@ -42,7 +42,7 @@ export async function GET(req) {
   return NextResponse.json({
     at: stamp,
     today: { spent, limit },
-    week: { spent: Math.round(wk.before + wk.today), limit: wk.week },
+    week: { spent: Math.round(wk.before + wk.today), limit: wk.limit, word: wk.word },
     goal: top ? { name: top.name, saved: Math.round(top.saved), price: Math.round(top.price), pct: Math.round(top.pct * 100), when: top.dated ? month((top.eta || top.target).slice(0, 7)) : top.eta ? 'About ' + month(top.eta) : '' } : null,
     moni: { mood, line, image: base + mood + '.png', mono: base + 'mono-' + mood + '.png' }
   }, { headers: { 'Cache-Control': 'no-store' } });

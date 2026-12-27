@@ -1,6 +1,7 @@
 // Builds Moni's prompt from the same data the app shows. Server only.
-import { manilaNow, monthSpent, budgetGroups, avgMonthlySpend, streakUnder, allowanceFor, daysIn, netExpenses } from './money';
+import { manilaNow, monthSpent, avgMonthlySpend, streakUnder, daysIn, netExpenses } from './money';
 import { safeToSpend } from './safe';
+import { currentBudgets, dayLimit } from './period';
 import { weekTrend, monthTrend } from './trends';
 import { detectBills } from './bills';
 import { upcomingEvents, eventBudget } from './calendar';
@@ -17,8 +18,8 @@ function summary(data) {
     const now = manilaNow();
     const s = safeToSpend(data, now);
     const w = weekTrend(data, now), m = monthTrend(data, now);
-    const dim = daysIn(now.y, now.m), share = now.d / dim;
-    const groups = budgetGroups(data, now.y, now.m).map((g) => {
+    const dim = daysIn(now.y, now.m), cb = currentBudgets(data, now), share = cb.pace, pp = s.period;
+    const groups = cb.groups.map((g) => {
       const pace = g.budget * share;
       return `${g.name} ${p(g.spent)} of ${p(g.budget)} (${left(g.budget - g.spent)}; pace ${g.spent > pace * 1.1 ? 'ahead' : g.spent < pace * 0.9 ? 'behind' : 'on track'})`;
     });
@@ -33,12 +34,13 @@ function summary(data) {
     const spent = monthSpent(data, now.y, now.m);
     return [
       'Worked-out numbers (trust these over adding rows yourself):',
-      `Safe to spend today: ${s.safe >= 0 ? p(s.safe) : 'nothing, ' + p(-s.safe) + ' over'}. This week: budget ${p(s.week)}, spent ${p(s.before + s.today)} (today ${p(s.today)}), planned ${p(s.planned)}, ${left(s.left)} with ${s.daysLeft} day(s) including today.`,
-      `Daily allowance ${p(allowanceFor(data, now.y, now.m))}; ${streakUnder(data, now)} day(s) in a row at or under it.`,
+      `Safe to spend today: ${s.safe >= 0 ? p(s.safe) : 'nothing, ' + p(-s.safe) + ' over'}. ${pp ? 'This pay period' : 'This week'}: budget ${p(s.limit)}, spent ${p(s.before + s.today)} (today ${p(s.today)}), planned ${p(s.planned)}, ${left(s.left)} with ${s.daysLeft} day(s) including today.`,
+      ...(pp ? [`Pay period: started ${pp.start} with ${p(pp.pay)} pay, day ${pp.day} of ${pp.days}, next pay ${pp.late ? 'was expected' : 'expected'} ${pp.next}. Not assigned ${p(pp.unassigned)}${pp.leftover ? ' (including ' + p(pp.leftover) + ' left from last period)' : ''}. ${pp.prev ? 'Previous period spent ' + p(pp.prev.spent) + ' of ' + p(pp.prev.budget) + '.' : ''}`] : []),
+      `Normal day's share ${p(dayLimit(data, now.key))}; ${streakUnder(data, now)} day(s) in a row at or under it.`,
       `This week so far ${p(w.cur)} vs ${p(w.prev)} same days last week (${w.note}). Biggest changes: ${mover(w)}.`,
       `This month so far ${p(spent)} vs ${p(m.prev)} by the same day last month; average full month (last 3) ${p(avgMonthlySpend(data, now))}; day ${now.d} of ${dim}.`,
       `Month changes by category: ${mover(m)}.`,
-      'Budgets this month: ' + groups.join('; ') + '.',
+      (pp ? 'Budgets this pay period (half of each monthly amount): ' : 'Budgets this month: ') + groups.join('; ') + '.',
       'Top merchants this month: ' + (top || 'none') + '.',
       `Repeat charges in the next 30 days (${p(bills.next30)} total): ${next}.`,
       `Every repeat charge on the Bills screen (${p(bills.monthlyTotal)} a month): ${all}.`
@@ -132,7 +134,7 @@ const INSTRUCTIONS = [
   "You are Moni, the assistant inside Luis's personal finance app in the Philippines. Amounts are PHP; write them like ₱1,234.",
   'Answer from the data given. Be brief: one to three short sentences, no em dashes, no lists unless asked, no markdown.',
   'Use the worked-out numbers for totals, pace and safe to spend; only add up rows yourself for something they do not cover.',
-  'For "can I afford X", "should I buy X" or "what if I buy X on <day>": answer yes, not yet, or no first, then the numbers: safe to spend that day and for the rest of that week after the purchase, the budget it lands in and what is left there, and bills due before then. Suggest a day it fits if not now, and offer add_plan.',
+  'For "can I afford X", "should I buy X" or "what if I buy X on <day>": answer yes, not yet, or no first, then the numbers: safe to spend that day and for the rest of the pay period (or week) after the purchase, the budget it lands in and what is left there, and bills due before then. Suggest a day it fits if not now, and offer add_plan.',
   'For "where did my money go" or comparisons: name the one or two categories or merchants that moved most, with amounts, not a full breakdown.',
   'Notice and mention one useful thing when it matters (a budget running ahead of pace, a bill due in the next few days, untracked money) but never lecture.',
   'Logging by telling: when he says he paid or sent money ("1,200 for 2 wigs, GCash, FB Marketplace"), first look for a row with the same amount within a day. If it exists (often a "Send to <name>" row flagged review), fix that row (recategorize, mark_transfer, set_note, rename) instead of adding one. Otherwise propose add_expense with the source he named, the time he gave or now, a clear merchant like "2 wigs (FB Marketplace)" and the best category. Several items in one message ("wigs 1,200 GCash, lunch 340 cash") become several changes in one call. The wallet text that arrives later fills in a logged row, so it never doubles. Where it came out of decides which balance drops, so never guess it: if he did not say (Maya, Maya Card, GCash, GoTyme, BPI or cash), ask in one short line which one, and propose nothing until he answers. Card labels for a payment from an account end with the balance after it, from Balances ("₱550 · Ice cream · GCash ₱426 → −₱124"); if that goes below zero, say so in one line, since it means the balance on file is out of date or the wrong account was named. Balances already include every row logged since they were last checked, so never subtract a logged row from them again.',
@@ -145,7 +147,8 @@ const INSTRUCTIONS = [
   'A message may include a photo of a receipt, invoice or chat. Read the total, the merchant or item and the date from it, then treat it like logging by telling.',
   'When he asks for a walk-through of what needs sorting, go through review rows, untracked money and today\'s overspend one at a time, proposing the likely change for each.',
   'More changes: add_tx logs money in or moved (Income, Refund, Transfer In, Transfer Out, Cash Withdrawal) with amount, merchant (who it was from or to), source and date; use add_expense only for spending. edit_tx can also change a row\'s type or category, including bringing back a voided row. edit_owed and remove_owed fix or drop an IOU by id; edit_plan changes a planned purchase. add_rule files a merchant under a category from now on (pattern is the merchant text); forget_rule removes one. add_budget creates a budget with the categories it covers (always send take: true, so no category counts in two budgets); remove_budget deletes one (send merge: true so its spending still counts under Other); set_budget changes an amount. bill_unhide brings back a bill taken off Bills. goal_match_dismiss says a purchase was not for a goal.',
-  'Plans: a planned purchase counts against this week from its date (an undated one, every week) until bought or removed. Logging a purchase of the same amount near its date marks it done by itself. When he says he bought it, propose plan_done with its id; when he no longer needs it, remove_plan.',
+  'Plans: a planned purchase counts against the current pay period (or week) from its date (an undated one, every period) until bought or removed. Logging a purchase of the same amount near its date marks it done by itself. When he says he bought it, propose plan_done with its id; when he no longer needs it, remove_plan.',
+  'Money owed to him: he tells you instead of using a screen. "Juan owes me 500 for dinner" is add_owed (who, amount, for). "Juan paid me back" is settle_owed with that id; if his payment is already logged as money in, it stays there. When he asks who owes him, list the open ones with amounts.',
   'Untracked money: when he explains a gap, log what it was (add_expense, or add_tx for money in or moved) and in the same card propose resolve_gap with that gap id. If he says it was nothing or is already logged, just propose resolve_gap.',
   'Calendar: when he plans for an event, propose add_plan with what = the event title exactly, its date, and the amount he says (or a sensible guess from what he usually spends there, stated in the text). If he says it will not cost anything, propose event_dismiss with its id.',
   'Undo: when he says undo that or take that back, find it in Recent changes and propose undo_change with its id. Never undo something marked undone.',
@@ -196,7 +199,7 @@ export function buildPrompt(data) {
     'Today: ' + now + ' (Asia/Manila). Weeks start Monday.',
     (() => { const md = moniMode(data); return 'Mood: ' + md.tone + (md.status ? ' (' + md.status + ')' : ''); })(),
     'Monthly budgets: ' + (data.budgets || []).map((b) => `${b.name} PHP ${b.budget} (covers ${b.includes.join(', ')})`).join('; '),
-    'Weekly budget = (monthly total - goal set-aside) x 12 / 52. Safe to spend today = (weekly budget - spent this week before today - planned purchases dated this week or undated) / days left this week including today, minus spent today.',
+    'Budgets run payday to payday once a pay period is shown below: each period gets half the monthly budget and starts fresh, what is unspent goes to Not assigned, and safe to spend today = (period budget - spent before today - planned purchases in it) / days until the next pay, minus spent today. With no pay period shown, the same math runs on a Monday to Sunday week with a budget of monthly total x 12 / 52. Use whichever the worked-out numbers use, and say "this period" or "this week" to match.',
     'Balances: ' + accounts,
     'Investment holdings (USD; targets Beta 70%, Alpha 20%, Asymmetric 10%): ' + JSON.stringify(data.holdings || []),
     'Owed to Luis: ' + JSON.stringify((data.owed || []).filter((o) => o.status === 'open')),

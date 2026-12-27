@@ -539,9 +539,18 @@ async function one(o, ctx = {}) {
     await insert('settings', [{ key: 'calendar_dismissed', value: list.filter((x) => x !== id).concat(id).slice(-200), updated_at: new Date().toISOString() }], { upsert: true, onConflict: 'key' });
     return [{ op: 'restore', table: 'settings', key: 'calendar_dismissed', values: { value: list } }];
   }
+  if (op === 'pay_seen' || op === 'pay_not') {
+    // Payday card: "Got it", or "Not my pay" (that row stops starting a period; it stays income).
+    const t = await getTx(o.row);
+    const before = await select('settings', eq('key', 'pay_periods'));
+    const cur = before[0] && before[0].value && typeof before[0].value === 'object' ? before[0].value : {};
+    const next = op === 'pay_seen' ? { ...cur, seen: Number(t.n) } : { ...cur, skip: (cur.skip || []).filter((x) => x !== Number(t.n)).concat(Number(t.n)).slice(-50) };
+    await insert('settings', [{ key: 'pay_periods', value: next, updated_at: new Date().toISOString() }], { upsert: true, onConflict: 'key' });
+    return [{ op: 'restore', table: 'settings', key: 'pay_periods', values: { value: cur } }];
+  }
   if (op === 'restore') {
     // Undo: puts back values captured before a change. Only the app's own tables and columns.
-    if (o.table === 'settings' && !['goal_floor', 'goal_sweep_pending', 'goal_matches', 'bills_hidden', 'calendar_dismissed', 'wallet_anchors'].includes(o.key)) throw 'not allowed';
+    if (o.table === 'settings' && !['goal_floor', 'goal_sweep_pending', 'goal_matches', 'bills_hidden', 'calendar_dismissed', 'wallet_anchors', 'pay_periods'].includes(o.key)) throw 'not allowed';
     const spec = RESTORE[o.table];
     if (!spec || o.key === undefined || o.key === null || !o.values) throw 'not allowed';
     const patch = pick(o.values, spec[1].filter((c) => c in o.values));

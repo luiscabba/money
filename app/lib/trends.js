@@ -1,5 +1,6 @@
 // Week-on-week and month-on-month comparisons. Weeks start Monday.
-import { dayKey, daysIn, allowanceFor, netExpenses } from './money';
+import { dayKey, daysIn, netExpenses } from './money';
+import { currentPeriod, periods, dayLimit } from './period';
 
 const DAY = 86400000;
 const keyOf = (dt) => dayKey(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
@@ -77,6 +78,20 @@ export function monthTrend(data, now) {
   return { cur, prev, pct: pct(cur, prev), bars, movers: movers(data, a, b, pa, pb, 5), prevName: SHORT[pa.getMonth()], note: 'Day ' + now.d + ' compared with day ' + pb.getDate() + ' of ' + SHORT[pa.getMonth()] };
 }
 
+// This pay period so far against the same days of the one before.
+export function payTrend(data, now) {
+  const p = currentPeriod(data, now);
+  if (!p) return null;
+  const at = (k, n = 0) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d + n); };
+  const a = at(p.start), b = at(p.today);
+  const q = p.prev;
+  const pa = q ? at(q.start) : null;
+  const pb = q ? at(q.start, Math.min(p.day, q.days) - 1) : null;
+  const cur = total(between(data, a, b)), prev = q ? total(between(data, pa, pb)) : 0;
+  const bars = periods(data).filter((x) => x.start <= p.start).slice(-6).map((x) => ({ label: label(at(x.start)), value: x.spent, current: x.start === p.start }));
+  return { period: p, cur, prev, pct: pct(cur, prev), bars, movers: q ? movers(data, a, b, pa, pb, 5) : [], prevName: 'last period', note: 'Day ' + p.day + (q ? ' compared with day ' + Math.min(p.day, q.days) + ' of last period' : '') };
+}
+
 // Last full week (Mon to Sun) against the week before it.
 export function weekRecap(data, now) {
   const today = new Date(now.y, now.m - 1, now.d);
@@ -90,7 +105,7 @@ export function weekRecap(data, now) {
   for (let k = 0; k < 7; k++) {
     const d = new Date(a.getTime() + k * DAY);
     const s = days[keyOf(d)] || 0;
-    const allow = allowanceFor(data, d.getFullYear(), d.getMonth() + 1);
+    const allow = dayLimit(data, keyOf(d));
     if (s <= allow) under++;
     if (s === 0) zero.push(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][k]);
     week.push({ l: 'MTWTFSS'[k], spent: s, allow });
@@ -110,6 +125,12 @@ export function paceLines(data, now, mode) {
   const days = byDay(data);
   const run = (start, n) => { let s = 0; const out = []; for (let k = 0; k < n; k++) { s += days[keyOf(new Date(start.getTime() + k * DAY))] || 0; out.push(s); } return out; };
   const today = new Date(now.y, now.m - 1, now.d);
+  if (mode === 'pay') {
+    const p = currentPeriod(data, now);
+    const at = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+    const n = Math.max(p.days, p.prev ? p.prev.days : 0);
+    return { now: run(at(p.start), p.day), prev: p.prev ? run(at(p.prev.start), p.prev.days) : Array(p.days).fill(0), ticks: [[0, '1'], [Math.floor((p.prev ? p.prev.days : p.days) / 2), String(Math.floor((p.prev ? p.prev.days : p.days) / 2) + 1)], [(p.prev ? p.prev.days : p.days) - 1, String(p.prev ? p.prev.days : p.days)]], n };
+  }
   if (mode === 'week') {
     const mon = mondayOf(today);
     const elapsed = Math.round((today - mon) / DAY) + 1;

@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { peso, totalBudget, daysIn } from '../lib/money';
+import { currentPeriod } from '../lib/period';
 import { goalPlan, behindBy } from '../lib/goals';
 import { change } from './apply';
 import { Sheet } from './TxSheet';
@@ -81,7 +82,7 @@ export default function Goals({ data, now }) {
             <Bar pct={g.pct} />
             <span className="row" style={{ fontSize: 12, color: 'var(--muted)' }}>
               <span>{peso(g.saved)} of {peso(g.price)}</span>
-              <span>{g.status === 'waiting' ? 'After the goals above' : g.dated ? peso(g.setAside) + '/mo · ' + dateLabel(g.target) : g.eta ? 'About ' + monthLabel(g.eta) : 'Weekly leftovers'}</span>
+              <span>{g.status === 'waiting' ? 'After the goals above' : g.dated ? peso(g.setAside) + '/mo · ' + dateLabel(g.target) : g.eta ? 'About ' + monthLabel(g.eta) : 'Leftovers'}</span>
             </span>
           </button>
         </div>
@@ -197,7 +198,7 @@ function NewGoal({ data, now, onDone }) {
   const p = Number(String(price).replace(/[^\d.]/g, '')) || 0;
   const target = months ? addMonths(now, months - 1) : '';
   // The daily limit now and with this goal added, using the same math as everything else.
-  const days = daysIn(now.y, now.m);
+  const pp = currentPeriod(data, now), days = pp ? pp.days * 2 : daysIn(now.y, now.m);
   const total = totalBudget(data);
   const before = Math.round((total - data.goalPlan.setAside) / days);
   const after = useMemo(() => {

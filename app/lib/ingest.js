@@ -3,7 +3,8 @@
 import { select, update, eq } from './db';
 import { CATEGORIES, cleanMerchant, sourceAccount, manilaDay, peso } from './core';
 import { addRule, recipientRule, rules, loadData } from './store';
-import { safeToSpend } from './safe';
+import { safeToSpend, todayLimit } from './safe';
+import { isSalary } from './period';
 import { addTx } from './ops';
 import { netExpenses } from './money';
 import { matchGoal, addMatch } from './goalJobs';
@@ -14,6 +15,8 @@ const MODEL = 'claude-haiku-5-5';
 const TYPE_CAT = { 'Income': 'Income', 'Transfer In': 'Transfer', 'Transfer Out': 'Transfer', 'Cash Withdrawal': 'Cash', 'Refund': 'Refund' };
 const OWN_NAMES = /\b(L\.?\s*C\.?\s*MADRID|LUIS\b.*MADRID|LUIS CAB)/i;
 const OWN_ACCOUNTS = { '4003': 'Maya', '3753': 'GoTyme', '0611': 'GoTyme', '5961': 'Wise/IBKR' };
+const EMPLOYER = /^gotyme bank corp/i;
+const ANON = 'InstaPay transfer';
 const OTP = /(\bOTP\b|one[- ]time pin|one[- ]time password|verification code|authentication code|security code)/i;
 const ACCOUNT_OF = { Maya: 'Maya', GCash: 'GCash', GoTyme: 'GoTyme', BPI: 'BPI' };
 
@@ -79,7 +82,21 @@ export async function parseKnown(bank, t) {
   const num = (x) => parseFloat(String(x).replace(/,/g, ''));
   const ref = refOf(t);
   let m;
+  // A hold isn't a payment: the completed charge arrives as its own message.
+  if (/is currently on hold|was cancelled\. The full amount on hold/i.test(t)) return { skip: true };
+  // The app notifications: "You paid ₱58.00 at 7Eleven." and "… with your card *6784 and earned 0.60 Go Rewards points."
+  if ((bank === 'Maya' || bank === 'GoTyme') && !/Success! You paid/.test(t) && (m = t.match(new RegExp('You paid ' + AMT + ' (?:at|to) (.+?)(?: with your card\\b.*|\\.?\\s*)$', 'm'))))
+    return { type: 'Expense', amount: num(m[1]), merchant: m[2], source: bank, ref };
   if (bank === 'Maya') {
+    if ((m = t.match(new RegExp('You received ' + AMT + ' from (.+?)\\.?\\s*$', 'm'))))
+      return { type: /^maya savings/i.test(m[2]) || OWN_NAMES.test(m[2]) ? 'Transfer In' : 'Income', amount: num(m[1]), merchant: m[2], source: 'Maya Wallet', ref };
+    // No sender is named. It's his own money when another account of his just sent the same amount (see pairAnon).
+    if ((m = t.match(/You received (?:PHP|P|₱)?\s?([\d,]+\.\d{2}) in your wallet via InstaPay/i)))
+      return { type: 'Income', amount: num(m[1]), merchant: ANON, source: 'Maya Wallet', ref };
+    if ((m = t.match(new RegExp('You deposited ' + AMT + ' to your Maya Savings'))))
+      return { type: 'Transfer Out', amount: num(m[1]), merchant: 'Maya Savings', source: 'Maya Wallet', ref };
+    if ((m = t.match(new RegExp('Your ' + AMT + ' cashback .*credited'))))
+      return { type: 'Refund', amount: num(m[1]), merchant: 'Maya cashback', source: 'Maya Wallet', ref };
     if ((m = t.match(new RegExp('Success! You paid ' + AMT + ' at (.+?)\\.?\\s*(?:\\n|Maya account|REMINDER|Your balance|Ref\\.|Invoice|$)'))))
       return { type: 'Expense', amount: num(m[1]), merchant: m[2], source: /Maya account:/.test(t) ? 'Maya Card' : 'Maya Wallet', ref };
     if ((m = t.match(new RegExp('Your (?:payment to|transaction with) (.+?) (?:is complete|has been completed)\\. ' + AMT))))
@@ -96,6 +113,10 @@ export async function parseKnown(bank, t) {
       return { type: 'Transfer Out', amount: num(m[1]), merchant: m[2], source: 'Maya Wallet', ref };
   }
   if (bank === 'GCash') {
+    if ((m = t.match(new RegExp('You have paid ' + AMT + ' of GCash to purchase (\\S+)'))))
+      return { type: 'Expense', amount: num(m[1]), merchant: 'Globe ' + m[2], category: 'Bills & Phone', source: 'GCash', ref };
+    if ((m = t.match(new RegExp('You have paid ' + AMT + ' via GCash to (.+?) on \\d'))))
+      return { type: 'Expense', amount: num(m[1]), merchant: m[2], source: 'GCash', ref };
     if ((m = t.match(new RegExp('Your payment of ' + AMT + ' to (.+?) has been success'))))
       return { type: 'Expense', amount: num(m[1]), merchant: m[2], source: 'GCash', ref };
     if ((m = t.match(new RegExp('Your refund of ' + AMT + ' from (.+?) has been'))))
@@ -110,11 +131,20 @@ export async function parseKnown(bank, t) {
       return { type: 'Transfer Out', amount: num(m[2]), merchant: m[1], source: 'GCash', ref };
   }
   if (bank === 'GoTyme') {
+    if ((m = t.match(new RegExp(AMT + ' withdrawn from your account at (.+?) on \\d'))))
+      return { type: 'Cash Withdrawal', amount: num(m[1]), merchant: m[2], source: 'GoTyme', ref };
+    if ((m = t.match(new RegExp('You sent ' + AMT + ' to (.+?)\\.?\\s*$', 'm'))))
+      return OWN_NAMES.test(m[2]) ? { type: 'Transfer Out', amount: num(m[1]), merchant: m[2], source: 'GoTyme', ref } : personSend(num(m[1]), m[2], 'GoTyme', ref);
+    if ((m = t.match(new RegExp(AMT + ' has been refunded to your account.*? with (.+?)\\.?\\s*$', 'm'))))
+      return { type: 'Refund', amount: num(m[1]), merchant: m[2], source: 'GoTyme', ref };
     if ((m = t.match(new RegExp('You received ' + AMT + ' from (.+?)\\.?$', 'm'))))
       return { type: OWN_NAMES.test(m[2]) ? 'Transfer In' : 'Income', amount: num(m[1]), merchant: m[2], source: 'GoTyme', ref };
   }
   return null;
 }
+
+// An ad: no exact amount (real ones always carry centavos) and no word for money having moved.
+export const isPromo = (t) => !/(?:PHP|P|₱)\s?[\d,]+\.\d{2}\b/i.test(t) && !/\byou(?:'ve| have)? (?:just )?(?:paid|sent|received|transferred|withdrew|deposited|been (?:refunded|charged))\b|\b(?:has been|was|were) (?:refunded|credited|debited|charged|deducted|sent|received)\b/i.test(t);
 
 /* Last resort when Claude can't read a notification: log the amount and flag it for review. */
 function fallbackTx(bank, text) {
@@ -171,7 +201,10 @@ export async function categorizeMerchant(merchant, text) {
   return 'Other';
 }
 
-function ownAccount(merchant, text, bank) {
+function ownAccount(merchant, text, bank, type) {
+  if (/^maya savings/i.test(merchant)) return 'Maya Savings';
+  // GoTyme is also his employer: pay arrives from "GoTyme Bank Corporation".
+  if (type === 'Income' && EMPLOYER.test(merchant)) return '';
   const m = (merchant + ' ' + text).match(/ending in (\d{3,4})/i);
   // 4003 ends Luis's mobile number, which is his GCash as well as his Maya: Maya sending to it is sending to GCash.
   if (m && m[1] === '4003' && bank === 'Maya') return 'GCash';
@@ -233,6 +266,22 @@ async function claimReceipt(tx) {
   return false;
 }
 
+// Money in that names no sender (Maya's "received via InstaPay") or only "L. Madrid" (GoTyme). When another account
+// of his sent that amount to this one within the hour, in either order, it's a move between his accounts, not income.
+const maybeOwn = (name) => String(name).toLowerCase() === ANON.toLowerCase() || /^L\.?\s*Madrid$/i.test(String(name).trim());
+const ownTarget = (merchant) => { const m = /^Own account \((.+)\)$/i.exec(String(merchant)); return m ? sourceAccount(m[1]) : ''; };
+async function pairAnon(tx) {
+  const acct = sourceAccount(tx.source);
+  const rows = async () => (await select('transactions', near(tx.date, 60) + '&type=neq.Void')).filter((r) => sameAmt(r.amount, tx.amount));
+  if (tx.type === 'Income' && maybeOwn(tx.merchant)) {
+    if ((await rows()).some((r) => r.type === 'Transfer Out' && ownTarget(r.merchant) === acct && sourceAccount(r.source) !== acct))
+      Object.assign(tx, { type: 'Transfer In', merchant: 'Own account (self)', category: 'Transfer', review: false });
+  } else if (tx.type === 'Transfer Out' && ownTarget(tx.merchant) && ownTarget(tx.merchant) !== acct) {
+    const hit = (await rows()).find((r) => r.type === 'Income' && maybeOwn(r.merchant) && sourceAccount(r.source) === ownTarget(tx.merchant));
+    if (hit) await update('transactions', eq('n', hit.n), { type: 'Transfer In', merchant: 'Own account (self)', category: 'Transfer', review: false });
+  }
+}
+
 async function nearbyRow(amount, when, minutes, type) {
   const rows = await select('transactions', near(when, minutes) + '&type=eq.' + encodeURIComponent(type) + '&order=ts.desc');
   const hit = rows.find((r) => sameAmt(r.amount, amount));
@@ -270,6 +319,8 @@ export async function handleMessage(m) {
   if (!bank) return { result: hasOtp ? 'otp trashed' : 'not a bank', trash: hasOtp };
 
   let tx = await parseKnown(bank, text);
+  if (tx && tx.skip) return { result: 'on hold, not a payment' };
+  if (!tx && !hasOtp && isPromo(text)) return { result: 'not a transaction' };
   if (!tx && !hasOtp) tx = await parseWithClaude(bank, app, text);
   const bal = balanceIn(text);
   if (!tx || !tx.amount) {
@@ -279,8 +330,9 @@ export async function handleMessage(m) {
 
   tx.date = when;
   tx.merchant = cleanMerchant(tx.merchant || '');
-  const own = ownAccount(tx.merchant, text, bank);
+  const own = tx.type === 'Refund' ? '' : ownAccount(tx.merchant, text, bank, tx.type);
   if (own) {
+    Object.assign(tx, { category: '', review: false, ask: false });
     tx.merchant = 'Own account (' + own + ')';
     if (tx.type === 'Expense') tx.type = 'Transfer Out';
   }
@@ -296,6 +348,7 @@ export async function handleMessage(m) {
     if (/^account ending/i.test(tx.merchant)) tx.merchant = 'QR Ph payment (' + tx.merchant.replace(/^account /i, '') + ')';
   }
   if (!tx.category) tx.category = TYPE_CAT[tx.type] || (await categorizeMerchant(tx.merchant, text));
+  await pairAnon(tx);
   if (await claimReceipt(tx)) return { result: 'matched receipt', trash: hasOtp };
   if (await isDuplicate(tx)) return { result: 'duplicate', trash: hasOtp };
   tx.row = await addTx(tx);
@@ -395,8 +448,9 @@ export async function notifyNew(added) {
   // "Left today" is the app's Safe to spend: the rolling share of what's left this week.
   const today = manilaDay();
   const [y, m, d] = today.split('-').map(Number);
-  const s = safeToSpend(await loadData(2), { y, m, d });
-  const allow = Math.round(s.today + s.safe);
+  const data = await loadData(2);
+  const s = safeToSpend(data, { y, m, d });
+  const allow = todayLimit(s);
   const spent = Math.round(s.today);
   for (const t of added) {
     const amt = peso(t.amount);
@@ -407,6 +461,11 @@ export async function notifyNew(added) {
       body = left >= 0 ? peso(left) + ' left today' : peso(Math.abs(left)) + ' over today';
     } else if (t.type === 'Income') {
       title = amt + ' in · ' + t.merchant; body = 'Income logged';
+      const p = s.period;
+      if (p && isSalary(t) && p.rows.map(Number).includes(Number(t.row))) {
+        title = 'Payday: ' + amt;
+        body = peso(p.budget) + ' to spend, ' + peso(allow) + ' a day.' + (p.prev && p.prev.live ? ' Last period: ' + peso(p.prev.spent) + ' of ' + peso(p.prev.budget) + '.' : '');
+      }
     } else {
       title = t.type + ' · ' + amt; body = t.merchant;
     }

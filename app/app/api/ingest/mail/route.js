@@ -27,14 +27,15 @@ export async function POST(req) {
     await insert('inbox_log', [{ message_id: m.id, result: out.result + (retry ? ' (retry)' : '') }], { upsert: true, onConflict: 'message_id' });
     results.push({ id: m.id, result: out.result, trash: !!out.trash });
   }
-  try { await notifyNew(added); } catch (e) { console.error('notify', e); }
+  // A backlog being caught up doesn't push once per old payment.
+  try { await notifyNew(added.filter((t) => Date.now() - new Date(t.date).getTime() < 864e5)); } catch (e) { console.error('notify', e); }
   return NextResponse.json({ results });
 }
 
-// Message ids whose last attempt failed in the past 3 days, for the script's retryErrors().
+// Message ids whose last attempt failed in the past 60 days, for the script's retryErrors().
 export async function GET(req) {
   if (!authorizedApp(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const since = new Date(Date.now() - 3 * 864e5).toISOString();
+  const since = new Date(Date.now() - 60 * 864e5).toISOString();
   const rows = await select('inbox_log', 'select=message_id&result=like.error*&processed_at=gte.' + encodeURIComponent(since));
   return NextResponse.json({ ids: rows.map((r) => r.message_id) });
 }
