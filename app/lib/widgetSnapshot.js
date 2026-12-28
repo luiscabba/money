@@ -61,7 +61,8 @@ export async function widgetSnapshot(pre) {
   // IBKR at the last prices the app has.
   const hold = data.holdings || [];
   const stocks = hold.filter((h) => h.symbol !== 'CASH');
-  const synced = await select('holdings', 'select=updated_at&order=updated_at.desc&limit=1');
+  // The IBKR account's as_of is the last positions sync (7 AM); holdings.updated_at doesn't move with prices.
+  const synced = await select('accounts', 'select=as_of&name=eq.IBKR');
 
   return {
     at: new Date().toISOString(),
@@ -74,7 +75,7 @@ export async function widgetSnapshot(pre) {
     ibkr: {
       usd: round2(hold.reduce((a, h) => a + h.usd, 0)),
       changeToday: round2(stocks.reduce((a, h) => a + h.qty * (h.price - h.prev), 0)),
-      syncedAt: synced[0] ? synced[0].updated_at : null,
+      syncedAt: synced[0] ? synced[0].as_of : null,
       holdings: stocks.map((h) => ({ sym: h.symbol, usd: round2(h.usd), pct: h.prev ? round2((h.price / h.prev - 1) * 100) : 0 }))
         .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))
     }
