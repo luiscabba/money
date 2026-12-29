@@ -37,6 +37,8 @@ export async function widgetSnapshot(pre) {
   const exp = netExpenses(data);
   const todays = exp.filter((t) => t.date.slice(0, 10) === today && t.amount > 0);
   const last = todays[todays.length - 1] || null;
+  // The last few charges, newest first, for the spending widget's list.
+  const recent = exp.filter((t) => t.amount > 0).slice(-4).reverse().map((t) => ({ merchant: t.merchant, amount: r0(t.amount), at: t.date.slice(0, 16).replace(' ', 'T') }));
 
   // The pay period, or the Monday to Sunday week before the first one.
   const sp = span(data, now);
@@ -67,6 +69,7 @@ export async function widgetSnapshot(pre) {
   return {
     at: new Date().toISOString(),
     today: { spent: r0(s.today), limit, left: limit - r0(s.today), last: last ? { merchant: last.merchant, amount: r0(last.amount) } : null },
+    recent,
     period: {
       kind: s.period ? 'pay period' : 'week', start: sp.start, spent: r0(s.before + s.today), budget: r0(s.limit), day, days,
       payday: next, daysToPayday: Math.max(0, daysBetween(today, next)), pace: round2(day / days), daily, cats
